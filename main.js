@@ -3,6 +3,8 @@ const express = require('express');
 const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
+const swaggerUi = require('swagger-ui-express');
+const swaggerJsdoc = require('swagger-jsdoc');
 
 const program = new Command();
 
@@ -14,9 +16,7 @@ program
 program.parse(process.argv);
 const options = program.opts();
 
-// ------------------------
-// 1. Директорія кешу (робимо абсолютний шлях)
-// ------------------------
+// абсолютний шлях до кешу
 const cacheDir = path.isAbsolute(options.cache)
   ? options.cache
   : path.join(process.cwd(), options.cache);
@@ -26,65 +26,81 @@ if (!fs.existsSync(cacheDir)) {
   console.log(`Директорію кеша створено: ${cacheDir}`);
 }
 
-// ------------------------
-// 2. Express + middleware
-// ------------------------
+// express
 const app = express();
-
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Статика з папки public (index.html, RegisterForm.html, SearchForm.html)
+// папка public
 const publicDir = path.join(__dirname, 'public');
 app.use(express.static(publicDir));
 
-// ------------------------
-// 3. Multer (збереження фото в cacheDir)
-// ------------------------
+// multer — збереження фото
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, cacheDir);
-  },
+  destination: (req, file, cb) => cb(null, cacheDir),
   filename: (req, file, cb) => {
-    const uniqueName =
-      Date.now() +
-      '-' +
-      Math.round(Math.random() * 1e9) +
-      path.extname(file.originalname);
-    cb(null, uniqueName);
+    const unique = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    cb(null, unique + path.extname(file.originalname));
   }
 });
-
 const upload = multer({ storage });
 
-// ------------------------
-// 4. “БД” в пам’яті
-// ------------------------
+// "БД" у памʼяті
 let inventory = [];
 let currentId = 1;
 
-// ------------------------
-// 5. Маршрути
-// ------------------------
+// swagger конфіг
+const swaggerSpec = swaggerJsdoc({
+  definition: {
+    openapi: '3.0.0',
+    info: {
+      title: 'inventory service api',
+      version: '1.0.0',
+      description: 'лабораторна робота №6'
+    },
+    servers: [
+      { url: `http://${options.host}:${options.port}` }
+    ]
+  },
+  apis: ['./main.js']
+});
 
-// Головна сторінка
+app.use('/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+
+
+// головна сторінка
 app.get('/', (req, res) => {
   res.sendFile(path.join(publicDir, 'index.html'));
 });
 
-// Форма реєстрації (дублюємо, хоча статичка і так віддасть)
-app.get('/RegisterForm.html', (req, res) => {
-  res.sendFile(path.join(publicDir, 'RegisterForm.html'));
-});
 
-// Форма пошуку
-app.get('/SearchForm.html', (req, res) => {
-  res.sendFile(path.join(publicDir, 'SearchForm.html'));
-});
-
-// ------------------------
-// POST /register — додати предмет
-// ------------------------
+// POST /register
+/**
+ * @swagger
+ * /register:
+ *   post:
+ *     summary: додати предмет
+ *     description: – створює предмет, приймає multipart/form-data  
+ *       – може містити фото
+ *     consumes:
+ *       - multipart/form-data
+ *     parameters:
+ *       - in: formData
+ *         name: inventory_name
+ *         type: string
+ *         required: true
+ *       - in: formData
+ *         name: description
+ *         type: string
+ *       - in: formData
+ *         name: photo
+ *         type: file
+ *     responses:
+ *       201:
+ *         description: предмет створено
+ *       400:
+ *         description: неправильні дані
+ */
 app.post('/register', upload.single('photo'), (req, res) => {
   const { inventory_name, description } = req.body;
 
@@ -101,9 +117,8 @@ app.post('/register', upload.single('photo'), (req, res) => {
 
   inventory.push(newItem);
 
-  // Повертаємо JSON (зручно для Postman і для звіту)
-  return res.status(201).json({
-    message: 'Предмет інвентарю успішно зареєстровано',
+  res.status(201).json({
+    message: 'предмет інвентарю створено',
     item: {
       id: newItem.id,
       inventory_name: newItem.inventory_name,
@@ -115,32 +130,56 @@ app.post('/register', upload.single('photo'), (req, res) => {
   });
 });
 
-// ------------------------
-// GET /inventory — список всіх предметів
-// ------------------------
+
+// GET /inventory
+/**
+ * @swagger
+ * /inventory:
+ *   get:
+ *     summary: отримати всі предмети
+ *     description: – повертає список інвентарю  
+ *       – включає id, назву, опис і посилання на фото
+ *     responses:
+ *       200:
+ *         description: список предметів
+ */
 app.get('/inventory', (req, res) => {
-  const inventoryList = inventory.map(item => ({
-    id: item.id,
-    inventory_name: item.inventory_name,
-    description: item.description,
-    photo_url: item.photo
-      ? `http://${options.host}:${options.port}/inventory/${item.id}/photo`
+  const list = inventory.map(i => ({
+    id: i.id,
+    inventory_name: i.inventory_name,
+    description: i.description,
+    photo_url: i.photo
+      ? `http://${options.host}:${options.port}/inventory/${i.id}/photo`
       : null
   }));
-
-  res.status(200).json(inventoryList);
+  res.status(200).json(list);
 });
 
-// ------------------------
-// GET /inventory/:id — один предмет
-// ------------------------
-app.get('/inventory/:id', (req, res) => {
-  const itemId = parseInt(req.params.id, 10);
-  const item = inventory.find(i => i.id === itemId);
 
-  if (!item) {
-    return res.status(404).send('Не знайдено');
-  }
+// GET /inventory/:id
+/**
+ * @swagger
+ * /inventory/{id}:
+ *   get:
+ *     summary: отримати предмет за id
+ *     description: – повертає один предмет  
+ *       – якщо id неправильний, повертає 404
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: знайдено
+ *       404:
+ *         description: не знайдено
+ */
+app.get('/inventory/:id', (req, res) => {
+  const id = parseInt(req.params.id);
+  const item = inventory.find(i => i.id === id);
+  if (!item) return res.status(404).send('Не знайдено');
 
   res.status(200).json({
     id: item.id,
@@ -152,163 +191,210 @@ app.get('/inventory/:id', (req, res) => {
   });
 });
 
-// ------------------------
-// PUT /inventory/:id — оновити name/description
-// ------------------------
-app.put('/inventory/:id', (req, res) => {
-  const itemId = parseInt(req.params.id, 10);
-  const item = inventory.find(i => i.id === itemId);
 
-  if (!item) {
-    return res.status(404).send('Не знайдено');
-  }
+// PUT /inventory/:id
+/**
+ * @swagger
+ * /inventory/{id}:
+ *   put:
+ *     summary: оновити предмет
+ *     description: – змінює назву та опис  
+ *       – приймає json
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               inventory_name:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: оновлено
+ *       404:
+ *         description: не знайдено
+ */
+app.put('/inventory/:id', (req, res) => {
+  const id = parseInt(req.params.id);
+  const item = inventory.find(i => i.id === id);
+  if (!item) return res.status(404).send('Не знайдено');
 
   const { inventory_name, description } = req.body;
 
-  if (inventory_name !== undefined) {
-    item.inventory_name = inventory_name;
-  }
-  if (description !== undefined) {
-    item.description = description;
-  }
+  if (inventory_name !== undefined) item.inventory_name = inventory_name;
+  if (description !== undefined) item.description = description;
 
   res.status(200).json({
-    message: 'Інвентаризований предмет успішно оновлено',
-    item: {
-      id: item.id,
-      inventory_name: item.inventory_name,
-      description: item.description,
-      photo_url: item.photo
-        ? `http://${options.host}:${options.port}/inventory/${item.id}/photo`
-        : null
-    }
+    message: 'оновлено',
+    item
   });
 });
 
-// ------------------------
-// GET /inventory/:id/photo — отримати фото
-// ------------------------
+
+// GET /inventory/:id/photo
+/**
+ * @swagger
+ * /inventory/{id}/photo:
+ *   get:
+ *     summary: отримати фото предмета
+ *     description: – повертає зображення  
+ *       – якщо немає, повертає 404
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *     responses:
+ *       200:
+ *         description: фото відправлено
+ *       404:
+ *         description: фото не знайдено
+ */
 app.get('/inventory/:id/photo', (req, res) => {
-  const itemId = parseInt(req.params.id, 10);
-  const item = inventory.find(i => i.id === itemId);
+  const id = parseInt(req.params.id);
+  const item = inventory.find(i => i.id === id);
 
-  if (!item || !item.photo) {
-    return res.status(404).send('Не знайдено');
-  }
+  if (!item || !item.photo) return res.status(404).send('Не знайдено');
 
-  const photoPath = path.join(cacheDir, item.photo);
+  const photoPath = path.resolve(path.join(cacheDir, item.photo));
+  if (!fs.existsSync(photoPath)) return res.status(404).send('Не знайдено');
 
-  if (!fs.existsSync(photoPath)) {
-    return res.status(404).send('Не знайдено');
-  }
-
-  const absolutePath = path.resolve(photoPath);
-  res.sendFile(absolutePath);
+  res.sendFile(photoPath);
 });
 
-// ------------------------
-// PUT /inventory/:id/photo — оновити фото
-// ------------------------
+
+// PUT /inventory/:id/photo
+/**
+ * @swagger
+ * /inventory/{id}/photo:
+ *   put:
+ *     summary: оновити фото предмета
+ *     description: – замінює старе фото  
+ *       – приймає multipart/form-data
+ *     consumes:
+ *       - multipart/form-data
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *       - in: formData
+ *         name: photo
+ *         type: file
+ *     responses:
+ *       200:
+ *         description: фото оновлено
+ *       404:
+ *         description: не знайдено
+ */
 app.put('/inventory/:id/photo', upload.single('photo'), (req, res) => {
-  const itemId = parseInt(req.params.id, 10);
-  const item = inventory.find(i => i.id === itemId);
+  const id = parseInt(req.params.id);
+  const item = inventory.find(i => i.id === id);
+  if (!item) return res.status(404).send('Не знайдено');
 
-  if (!item) {
-    return res.status(404).send('Не знайдено');
-  }
-
-  // Видаляємо старе фото, якщо було
   if (item.photo) {
-    const oldPhotoPath = path.join(cacheDir, item.photo);
-    if (fs.existsSync(oldPhotoPath)) {
-      fs.unlinkSync(oldPhotoPath);
-    }
+    const oldPath = path.join(cacheDir, item.photo);
+    if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
   }
 
   item.photo = req.file ? req.file.filename : null;
 
   res.status(200).json({
-    message: 'Фото успішно оновлено',
+    message: 'фото оновлено',
     photo_url: item.photo
       ? `http://${options.host}:${options.port}/inventory/${item.id}/photo`
       : null
   });
 });
 
-// ------------------------
-// DELETE /inventory/:id — видалити предмет
-// ------------------------
+
+// DELETE /inventory/:id
+/**
+ * @swagger
+ * /inventory/{id}:
+ *   delete:
+ *     summary: видалити предмет
+ *     description: – видаляє предмет і фото
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *     responses:
+ *       200:
+ *         description: видалено
+ *       404:
+ *         description: не знайдено
+ */
 app.delete('/inventory/:id', (req, res) => {
-  const itemId = parseInt(req.params.id, 10);
-  const itemIndex = inventory.findIndex(i => i.id === itemId);
+  const id = parseInt(req.params.id);
+  const index = inventory.findIndex(i => i.id === id);
+  if (index === -1) return res.status(404).send('Не знайдено');
 
-  if (itemIndex === -1) {
-    return res.status(404).send('Не знайдено');
-  }
+  const item = inventory[index];
 
-  const item = inventory[itemIndex];
-
-  // Видаляємо фото, якщо було
   if (item.photo) {
     const photoPath = path.join(cacheDir, item.photo);
-    if (fs.existsSync(photoPath)) {
-      fs.unlinkSync(photoPath);
-    }
+    if (fs.existsSync(photoPath)) fs.unlinkSync(photoPath);
   }
 
-  inventory.splice(itemIndex, 1);
-
-  res.status(200).json({
-    message: 'Інвентаризований предмет успішно видалено'
-  });
+  inventory.splice(index, 1);
+  res.status(200).json({ message: 'видалено' });
 });
 
-// ------------------------
-// POST /search — пошук за id
-// ------------------------
+
+// POST /search
+/**
+ * @swagger
+ * /search:
+ *   post:
+ *     summary: пошук предмета
+ *     description: – шукає предмет за id  
+ *       – може повертати посилання на фото
+ *     requestBody:
+ *       content:
+ *         application/x-www-form-urlencoded:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               id:
+ *                 type: integer
+ *               has_photo:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: знайдено
+ *       404:
+ *         description: не знайдено
+ */
 app.post('/search', (req, res) => {
-  const itemId = parseInt(req.body.id, 10);
-  const hasPhoto =
-    req.body.has_photo === 'on' || req.body.has_photo === 'true';
+  const id = parseInt(req.body.id);
+  const has = req.body.has_photo === 'on' || req.body.has_photo === 'true';
 
-  const item = inventory.find(i => i.id === itemId);
+  const item = inventory.find(i => i.id === id);
+  if (!item) return res.status(404).send('Не знайдено');
 
-  if (!item) {
-    return res.status(404).send('Не знайдено');
-  }
+  let desc = item.description;
 
-  let description = item.description;
-
-  if (hasPhoto && item.photo) {
-    const photoUrl = `http://${options.host}:${options.port}/inventory/${item.id}/photo`;
-    description += `\n\nPhoto: ${photoUrl}`;
+  if (has && item.photo) {
+    desc += `\n\nPhoto: http://${options.host}:${options.port}/inventory/${item.id}/photo`;
   }
 
   res.status(200).json({
     id: item.id,
     inventory_name: item.inventory_name,
-    description,
+    description: desc,
     photo_url: item.photo
       ? `http://${options.host}:${options.port}/inventory/${item.id}/photo`
       : null
   });
 });
 
-// ------------------------
-// 6. Обробка неоголошених маршрутів / методів
-// ------------------------
-app.use((req, res) => {
-  if (!['GET', 'POST', 'PUT', 'DELETE'].includes(req.method)) {
-    return res.status(405).send('Method not allowed');
-  }
-  res.status(404).send('Not found');
-});
 
-// ------------------------
-// 7. Запуск сервера
-// ------------------------
+// запуск сервера
 app.listen(options.port, options.host, () => {
-  console.log(`Сервер працює на http://${options.host}:${options.port}/`);
-  console.log(`Директорія кешу: ${cacheDir}`);
+  console.log(`Сервер працює: http://${options.host}:${options.port}`);
+  console.log(`cache: ${cacheDir}`);
 });
-    
