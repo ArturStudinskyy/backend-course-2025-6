@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <title>Система Інвентаризації</title>
+  <style>
+      body {
+          margin: 0;
+          padding: 0;
+          font-family: Arial, sans-serif;
+          background: linear-gradient(135deg, #4e54c8, #8f94fb);
+          height: 100vh;
+          display: flex;
+          justify-content: center;
+          align-items: center;
+          color: white;
+          text-align: center;
+      }
+
+      .container {
+          background: rgba(255, 255, 255, 0.15);
+          padding: 40px 50px;
+          border-radius: 20px;
+          backdrop-filter: blur(10px);
+          box-shadow: 0 0 15px rgba(0,0,0,0.2);
+          max-width: 500px;
+      }
+
+      h1 {
+          font-size: 32px;
+          margin-bottom: 20px;
+          font-weight: 700;
+      }
+
+      p {
+          font-size: 18px;
+          margin-bottom: 30px;
+      }
+
+      a.button {
+          display: block;
+          margin: 12px 0;
+          text-decoration: none;
+          color: white;
+          background: rgba(255, 255, 255, 0.25);
+          padding: 12px 0;
+          border-radius: 10px;
+          font-size: 18px;
+          font-weight: bold;
+          transition: 0.3s;
+      }
+
+      a.button:hover {
+          background: rgba(255, 255, 255, 0.4);
+      }
+  </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Система Інвентаризації</h1>
+    <p>Оберіть дію:</p>
+
+    <a class="button" href="/RegisterForm.html">Додати новий предмет</a>
+    <a class="button" href="/SearchForm.html">Пошук предметів</a>
+    <a class="button" href="/inventory">Переглянути всі предмети (JSON)</a>
+    <a class="button" href="/docs">Swagger документація</a>
+
+</div>
+
+</body>
+</html>
